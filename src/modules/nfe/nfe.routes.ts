@@ -1,19 +1,12 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { z, ZodError } from 'zod';
+import { ZodError } from 'zod';
 import { loadCertificateA1FromFile } from './certificate.service.js';
 import { buildNfeXml } from './nfe-xml.builder.js';
 import { signNfeXml } from './xml-signer.service.js';
 import { checkSefazStatus, sendNfeToSefaz } from './sefaz-client.service.js';
+import { nfeEmitSchema, nfeStatusSchema } from './nfe.schema.js';
 
 export const nfeRoutes = Router();
-
-const statusSchema = z.object({
-  uf: z.string().length(2).default('SC'),
-  cUF: z.string().length(2).default('42'),
-  environment: z.enum(['homologation', 'production']).default('homologation'),
-  certPath: z.string().min(1),
-  certPassword: z.string().min(1),
-});
 
 function handleNfeError(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof ZodError) {
@@ -42,7 +35,7 @@ function handleNfeError(error: unknown, res: Response, next: NextFunction) {
 
 nfeRoutes.post('/status', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const data = statusSchema.parse(req.body);
+    const data = nfeStatusSchema.parse(req.body);
     const cert = loadCertificateA1FromFile(data.certPath, data.certPassword);
     const tpAmb = data.environment === 'production' ? '1' : '2';
 
@@ -73,18 +66,7 @@ nfeRoutes.post('/status', async (req: Request, res: Response, next: NextFunction
 
 nfeRoutes.post('/emit', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { certPath, certPassword, uf, nfe } = req.body;
-
-    if (!certPath || !certPassword || !nfe) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Informe certPath, certPassword e o objeto nfe.',
-        },
-      });
-    }
-
+    const { certPath, certPassword, uf, nfe } = nfeEmitSchema.parse(req.body);
     const cert = loadCertificateA1FromFile(certPath, certPassword);
 
     const { xml, chNFe, infNfeId } = buildNfeXml(nfe);
