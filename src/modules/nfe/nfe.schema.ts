@@ -33,6 +33,14 @@ export const nfeStatusSchema = z.object({
   certPassword: z.string().min(1),
 });
 
+export const nfeConsultSchema = z.object({
+  uf: z.string().length(2).default('SC'),
+  environment: z.enum(['homologation', 'production']).default('homologation'),
+  certPath: z.string().min(1),
+  certPassword: z.string().min(1),
+  chNFe: z.string().regex(/^\d{44}$/, 'chNFe deve ter exatamente 44 dígitos numéricos.'),
+});
+
 export const nfeEmitSchema = z.object({
   certPath: z.string().min(1),
   certPassword: z.string().min(1),

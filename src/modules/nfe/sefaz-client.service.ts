@@ -20,6 +20,28 @@ const SEFAZ_AUTORIZACAO_URLS: Record<SefazEnvironment, Record<string, string>> =
   },
 };
 
+const SEFAZ_STATUS_URLS: Record<SefazEnvironment, Record<string, string>> = {
+  '2': {
+    SC: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
+    DEFAULT: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
+  },
+  '1': {
+    SC: 'https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
+    DEFAULT: 'https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
+  },
+};
+
+const SEFAZ_CONSULTA_URLS: Record<SefazEnvironment, Record<string, string>> = {
+  '2': {
+    SC: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx',
+    DEFAULT: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx',
+  },
+  '1': {
+    SC: 'https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx',
+    DEFAULT: 'https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx',
+  },
+};
+
 export interface SendNfeResult {
   statusCode: number;
   url: string;
@@ -27,6 +49,13 @@ export interface SendNfeResult {
   cStat?: string;
   xMotivo?: string;
   nProt?: string;
+}
+
+export interface ConsultNfeInput {
+  uf: string;
+  tpAmb: SefazEnvironment;
+  chNFe: string;
+  certificate: ParsedCertificateA1;
 }
 
 function extractTagValue(xml: string, tag: string): string | undefined {
@@ -126,17 +155,10 @@ export async function sendNfeToSefaz(params: {
     nProt: extractTagValue(rawResponseXml, 'nProt'),
   };
 }
-const SEFAZ_STATUS_URLS: Record<SefazEnvironment, Record<string, string>> = {
-  '2': {
-    SC: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
-    DEFAULT: 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
-  },
-  '1': {
-    SC: 'https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
-    DEFAULT: 'https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx',
-  },
-};
 
+/**
+ * Consulta o status do serviço da SEFAZ (NFeStatusServico4) via mTLS.
+ */
 export async function checkSefazStatus(params: {
   uf: string;
   cUF: string;
@@ -202,5 +224,75 @@ export async function checkSefazStatus(params: {
     rawResponseXml,
     cStat: extractTagValue(rawResponseXml, 'cStat'),
     xMotivo: extractTagValue(rawResponseXml, 'xMotivo'),
+  };
+}
+
+/**
+ * Consulta a situação de uma NF-e pela chave de acesso (NFeConsultaProtocolo4) via mTLS.
+ */
+export async function consultNfeByKey(input: ConsultNfeInput) {
+  const { uf, tpAmb, chNFe, certificate } = input;
+  const ufUpper = uf.toUpperCase();
+  const envUrls = SEFAZ_CONSULTA_URLS[tpAmb];
+  const urlString = envUrls[ufUpper] ?? envUrls.DEFAULT;
+  const url = new URL(urlString);
+
+  const soapBody = [
+    `<?xml version="1.0" encoding="utf-8"?>`,
+    `<soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">`,
+    `<soap12:Body>`,
+    `<nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4">`,
+    `<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">`,
+    `<tpAmb>${tpAmb}</tpAmb>`,
+    `<xServ>CONSULTAR</xServ>`,
+    `<chNFe>${chNFe}</chNFe>`,
+    `</consSitNFe>`,
+    `</nfeDadosMsg>`,
+    `</soap12:Body>`,
+    `</soap12:Envelope>`,
+  ].join('');
+
+  const payload = Buffer.from(soapBody, 'utf-8');
+
+  const rawResponseXml = await new Promise<string>((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: url.pathname,
+        method: 'POST',
+        cert: certificate.certPem,
+        key: certificate.keyPem,
+        headers: {
+          'Content-Type':
+            'application/soap+xml; charset=utf-8; action="http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4/nfeConsultaNF"',
+          'Content-Length': payload.byteLength,
+        },
+        timeout: 20_000,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Tempo limite esgotado ao consultar protocolo da NF-e na SEFAZ.'));
+    });
+
+    req.on('error', (err) => reject(err));
+    req.write(payload);
+    req.end();
+  });
+
+  return {
+    uf: ufUpper,
+    url: urlString,
+    chNFe,
+    cStat: extractTagValue(rawResponseXml, 'cStat'),
+    xMotivo: extractTagValue(rawResponseXml, 'xMotivo'),
+    nProt: extractTagValue(rawResponseXml, 'nProt'),
+    rawResponseXml,
   };
 }

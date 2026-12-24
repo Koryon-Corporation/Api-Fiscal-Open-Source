@@ -3,8 +3,16 @@ import { ZodError } from 'zod';
 import { loadCertificateA1FromFile } from './certificate.service.js';
 import { buildNfeXml } from './nfe-xml.builder.js';
 import { signNfeXml } from './xml-signer.service.js';
-import { checkSefazStatus, sendNfeToSefaz } from './sefaz-client.service.js';
-import { nfeEmitSchema, nfeStatusSchema } from './nfe.schema.js';
+import {
+  checkSefazStatus,
+  consultNfeByKey,
+  sendNfeToSefaz,
+} from './sefaz-client.service.js';
+import {
+  nfeConsultSchema,
+  nfeEmitSchema,
+  nfeStatusSchema,
+} from './nfe.schema.js';
 
 export const nfeRoutes = Router();
 
@@ -58,6 +66,35 @@ nfeRoutes.post('/status', async (req: Request, res: Response, next: NextFunction
         xMotivo: result.xMotivo,
         url: result.url,
       },
+    });
+  } catch (error) {
+    return handleNfeError(error, res, next);
+  }
+});
+
+nfeRoutes.post('/consult', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = nfeConsultSchema.parse(req.body);
+    const cert = loadCertificateA1FromFile(data.certPath, data.certPassword);
+    const tpAmb = data.environment === 'production' ? '1' : '2';
+
+    const result = await consultNfeByKey({
+      uf: data.uf,
+      tpAmb,
+      chNFe: data.chNFe,
+      certificate: cert,
+    });
+
+    return res.json({
+      success: true,
+      sefaz: {
+        chNFe: result.chNFe,
+        cStat: result.cStat,
+        xMotivo: result.xMotivo,
+        nProt: result.nProt,
+        url: result.url,
+      },
+      rawResponseXml: result.rawResponseXml,
     });
   } catch (error) {
     return handleNfeError(error, res, next);
