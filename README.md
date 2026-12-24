@@ -2,7 +2,7 @@
 
 API REST open source e auto-hospedável para integrar sistemas a documentos fiscais eletrônicos brasileiros.
 
-> **Estado atual: etapa 1 (fundação).** A estrutura da API, autenticação por chave, banco SQLite, cadastro básico de empresas, documentação Swagger e Docker estão preparados. A emissão fiscal real ainda não está implementada. Nenhuma rota desta versão transmite documentos à SEFAZ.
+> **Estado atual: etapa 2 (NF-e 55 em homologação).** A estrutura da API, autenticação por chave, banco SQLite, cadastro básico de empresas, documentação Swagger e Docker estão preparados, e as rotas de NF-e 4.00 (`/status`, `/emit`, `/consult` e `/cancel`) com validação Zod, certificado A1 e comunicação SOAP/mTLS com a SEFAZ (SVRS) já estão implementadas para testes em homologação.
 
 ## Objetivos
 
@@ -73,12 +73,10 @@ Não publique seu `.env`, certificado digital, senha de certificado ou chave de 
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| GET | `/health` | Estado da API e banco |
-| GET | `/api/v1/companies` | Lista empresas cadastradas |
-| POST | `/api/v1/companies` | Cadastra empresa |
-| GET | `/api/v1/companies/:id` | Consulta empresa |
-| POST | `/api/v1/documents` | Rota reservada; emissão ainda não implementada |
-| GET | `/api-docs` | Swagger UI |
+| POST | `/api/v1/nfe/status` | Consulta status do serviço da SEFAZ (`NFeStatusServico4`) |
+| POST | `/api/v1/nfe/emit` | Gera, assina e transmite uma NF-e 55 (`NFeAutorizacao4`) |
+| POST | `/api/v1/nfe/consult` | Consulta a situação de uma NF-e pela chave (`NFeConsultaProtocolo4`) |
+| POST | `/api/v1/nfe/cancel` | Envia evento de cancelamento `110111` (`NFeRecepcaoEvento4`) |
 
 ### Cadastrar empresa
 
@@ -123,12 +121,13 @@ A disponibilidade de cada documento depende de legislação, credenciamento, UF/
 - [ ] Testes automatizados abrangentes e CI
 
 ### Etapa 2 — NF-e (55)
-- [ ] Modelo fiscal e validações completas
-- [ ] Certificado A1 e assinatura XML
-- [ ] Comunicação com serviços oficiais da SEFAZ
-- [ ] Autorização, consulta, cancelamento e inutilização
-- [ ] XML autorizado e DANFE
-- [ ] Testes em homologação
+- [x] Modelo fiscal e validações Zod (`/status`, `/emit`, `/consult`, `/cancel`)
+- [x] Certificado A1 e assinatura XML
+- [x] Comunicação com serviços oficiais da SEFAZ (SVRS)
+- [x] Autorização, consulta e cancelamento (`110111`)
+- [ ] Inutilização e CC-e (`110110`)
+- [ ] XML autorizado (`nfeProc`) e DANFE
+- [ ] Testes em homologação com certificado A1 real
 
 ### Etapas seguintes
 NFC-e, NFS-e, CT-e, CT-e OS e MDF-e, cada um com seus requisitos técnicos e integrações.
